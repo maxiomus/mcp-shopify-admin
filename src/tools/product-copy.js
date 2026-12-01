@@ -271,7 +271,134 @@ function buildProductSetInput(src, opts) {
   };
 }
 
+const VARIANT_INDEX_QUERY = `
+  query variantIndex($after: String) {
+    productVariants(first: 250, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        sku
+        product { id handle title status createdAt }
+      }
+    }
+  }
+`;
+
+/** Style = SKU text before the first "-", upper-cased. */
+function styleOfSku(sku) {
+  const s = String(sku || "").trim().toUpperCase();
+  if (!s) return null;
+  const i = s.indexOf("-");
+  return i > 0 ? s.slice(0, i) : s;
+}
+
 export function registerProductCopyTools(server) {
+  // ============================================
+  // DUPLICATE STYLES (read-only)
+  // ============================================
+  server.registerTool(
+    "duplicate_styles",
+    {
+      title: "Find Duplicate Styles",
+      description:
+        "Scan every variant SKU in a store and report styles (SKU text before the first \"-\") whose SKUs " +
+        "belong to more than one product, plus SKUs used by more than one product. Read-only.",
+      inputSchema: {
+        store: z.string().describe("Store name"),
+        status: z
+          .array(z.enum(["ACTIVE", "DRAFT", "ARCHIVED"]))
+          .optional()
+          .describe("Only count products with these statuses (default: all)"),
+        response_format: z.enum(["json", "markdown"]).default("json").describe("Response format"),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ store, status, response_format }) => {
+      requireStore(store);
+      try {
+        const products = new Map(); // id -> {id, handle, title, status, createdAt, skus:Set}
+        let after = null;
+        let variants = 0;
+        let pages = 0;
+        do {
+          const data = await shopifyGraphQL(store, VARIANT_INDEX_QUERY, { after });
+          const conn = data.productVariants;
+          for (const n of conn.nodes || []) {
+            const p = n.product;
+            if (!p) continue;
+            if (status && !status.includes(p.status)) continue;
+            variants++;
+            if (!products.has(p.id)) {
+              products.set(p.id, { ...p, skus: new Set() });
+            }
+            if (n.sku) products.get(p.id).skus.add(String(n.sku).trim().toUpperCase());
+          }
+          after = conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null;
+          pages++;
+        } while (after);
+
+        const byStyle = new Map();
+        const bySku = new Map();
+        for (const p of products.values()) {
+          for (const sku of p.skus) {
+            const st = styleOfSku(sku);
+            if (st) {
+              if (!byStyle.has(st)) byStyle.set(st, new Set());
+              byStyle.get(st).add(p.id);
+            }
+            if (!bySku.has(sku)) bySku.set(sku, new Set());
+            bySku.get(sku).add(p.id);
+          }
+        }
+
+        const describe = (id) => {
+          const p = products.get(id);
+          return {
+            productId: parseGid(id),
+            handle: p.handle,
+            title: p.title,
+            status: p.status,
+            createdAt: p.createdAt,
+            colors: [...new Set([...p.skus].map((s) => s.split("-").slice(1, -1).join("-")).filter(Boolean))],
+          };
+        };
+
+        const styles = [...byStyle.entries()]
+          .filter(([, ids]) => ids.size > 1)
+          .map(([style, ids]) => ({ style, products: [...ids].map(describe) }))
+          .sort((a, b) => a.style.localeCompare(b.style));
+        const skus = [...bySku.entries()]
+          .filter(([, ids]) => ids.size > 1)
+          .map(([sku, ids]) => ({ sku, productIds: [...ids].map(parseGid) }));
+
+        const summary = {
+          store,
+          pages,
+          variantsScanned: variants,
+          products: products.size,
+          duplicateStyles: styles.length,
+          productsInDuplicateStyles: styles.reduce((a, s) => a + s.products.length, 0),
+          duplicateSkus: skus.length,
+        };
+
+        if (response_format === "markdown") {
+          let md = `# Duplicate styles — ${store}\n\n`;
+          md += `Scanned ${variants} variants in ${products.size} products. `;
+          md += `**${styles.length}** styles span more than one product; **${skus.length}** SKUs are on more than one product.\n\n`;
+          md += `| Style | Product ID | Status | Created | Handle | Colors |\n|---|---|---|---|---|---|\n`;
+          for (const s of styles) {
+            for (const p of s.products) {
+              md += `| ${s.style} | ${p.productId} | ${p.status} | ${String(p.createdAt).slice(0, 10)} | ${p.handle} | ${p.colors.join(", ")} |\n`;
+            }
+          }
+          return { content: [{ type: "text", text: md }] };
+        }
+        return { content: [{ type: "text", text: JSON.stringify({ summary, styles, skus }, null, 2) }] };
+      } catch (error) {
+        return { content: [{ type: "text", text: `Duplicate scan failed: ${error.message}` }], isError: true };
+      }
+    }
+  );
+
   // ============================================
   // SKU LOOKUP (read-only)
   // ============================================
