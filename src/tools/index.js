@@ -7,6 +7,8 @@ import { registerOperationTools } from "./operations.js";
 import { registerCollectionTools } from "./collections.js";
 import { registerPublicationTools } from "./publications.js";
 import { registerTagTools } from "./tags.js";
+import { registerSalesWindowTools } from "./sales-window.js";
+import { registerProductCopyTools } from "./product-copy.js";
 
 /**
  * Register all Shopify tools with the MCP server
@@ -22,4 +24,6 @@ export function registerTools(server) {
   registerOrderTools(server);
   registerCustomerTools(server);
   registerInventoryTools(server);
+  registerSalesWindowTools(server);
+  registerProductCopyTools(server);
 }

@@ -108,6 +108,27 @@ class StoreRegistry {
       this.stores.set(store.name, {
         ...store,
         isProduction: store.environment === "production",
+        readOnly: false,
+      });
+    }
+
+    // Optional read-only source store, used by product_copy_* to read products
+    // from another shop. It is registered read-only: workflowEngine.plan refuses
+    // to stage any write against it, so this server can never modify the source.
+    const srcDomain = process.env.SHOPIFY_SOURCE_STORE_DOMAIN;
+    const srcToken = process.env.SHOPIFY_SOURCE_ACCESS_TOKEN;
+    if (srcDomain && srcToken) {
+      const srcName = process.env.SHOPIFY_SOURCE_STORE_NAME || "source";
+      if (this.stores.has(srcName)) {
+        throw new Error(`Source store name "${srcName}" clashes with a configured store`);
+      }
+      this.stores.set(srcName, {
+        name: srcName,
+        domain: srcDomain,
+        accessToken: srcToken,
+        environment: "production",
+        isProduction: true,
+        readOnly: true,
       });
     }
 
@@ -154,6 +175,7 @@ class StoreRegistry {
       environment: store.environment,
       isProduction: store.isProduction,
       isDefault: store.name === this.defaultStoreName,
+      readOnly: !!store.readOnly,
     }));
   }
 
