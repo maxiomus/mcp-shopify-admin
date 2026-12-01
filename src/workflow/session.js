@@ -21,6 +21,7 @@ export const OperationType = {
   PRODUCT_TAGS_ADD: "product_tags_add",
   PRODUCT_TAGS_REMOVE: "product_tags_remove",
   PRODUCT_PUBLISH: "product_publish",
+  PRODUCT_COPY: "product_copy",
 
   // Collection operations
   COLLECTION_CREATE: "collection_create",

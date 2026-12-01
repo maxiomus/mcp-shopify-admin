@@ -166,3 +166,26 @@ Workflow to make a manual collection advertisable:
 
 `collection_list` and `collection_get` report the `type` field (MANUAL /
 AUTOMATED) so this is visible at a glance.
+
+## Copying products between stores (product_copy_*)
+
+`product_create_*` makes only the default variant, so full copies use
+`productSet` in `src/tools/product-copy.js`:
+
+- Set `SHOPIFY_SOURCE_STORE_DOMAIN` / `SHOPIFY_SOURCE_ACCESS_TOKEN` (optional
+  `SHOPIFY_SOURCE_STORE_NAME`, default `source`). The registry adds it as a
+  **read-only** store: `workflowEngine.plan` refuses any write against it.
+- `sku_lookup` checks SKUs or style prefixes in any store (read-only), so you can
+  find which source styles are missing from the target.
+- `product_copy_plan` takes up to 25 source product IDs plus overrides
+  (`status`, `vendor`, per-SKU `prices`, per-SKU `quantities`, `location_id`).
+  `product_copy_preview` reads the source, builds the productSet inputs, and
+  marks a product SKIP if its handle or any SKU already exists in the target, or
+  if `prices` is given and a SKU has none. `product_copy_execute` runs exactly
+  the previewed inputs, one productSet per product, and reports per product.
+- Copied: title, handle, description, vendor, type, tags, SEO, category,
+  options, all variants (SKU, barcode, price, weight, policy), images (by source
+  URL; variant images linked when they are product images). Not copied:
+  metafields, collections, publications/sales channels.
+- Built inputs are held in memory between preview and execute; a server restart
+  in between means re-plan.

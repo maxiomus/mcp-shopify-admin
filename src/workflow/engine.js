@@ -18,8 +18,13 @@ export const workflowEngine = {
    * @returns {object} Planned operation
    */
   plan({ store, operationType, payload, description, affectedResources = [] }) {
-    // Validate store exists
-    requireStore(store);
+    // Validate store exists, and never stage a write against a read-only store
+    const target = requireStore(store);
+    if (target.readOnly) {
+      throw new Error(
+        `Store "${store}" is registered read-only (copy source); changes cannot be planned against it.`
+      );
+    }
 
     // Create the operation
     const operation = sessionStore.create({
